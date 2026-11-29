@@ -1,7 +1,7 @@
 {
 	"manifest_version": 2,
 	"name": "FurAffinity Previewer for Firefox",
-	"version": "2.1.0",
+	"version": "2.3.0",
 	"description": "A very basic submission previewer for FurAffinity. Hover over any image on a gallery or submission view on FurAffinity and get a bigger image preview displayed. Source: https://github.com/dogpixels/fapreviewer",
 	"icons": {
 		"16": "img/fap16.png",
@@ -9,6 +9,12 @@
 		"48": "img/fap48.png",
 		"64": "img/fap64.png"
 	},
+	
+	"options_ui": {
+	"page": "options.html",
+	"open_in_tab": true
+	},
+	
 	"content_scripts": [
 		{
 			"matches": ["*://*.furaffinity.net/*"],
@@ -16,6 +22,7 @@
 			"css": ["fap.css"]
 		}
 	],
+	
 	"permissions": [
     "tabs",
     "*://*.furaffinity.net/*",
