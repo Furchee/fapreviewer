@@ -25,6 +25,7 @@
 	
 	"permissions": [
     "tabs",
+	"storage",
     "*://*.furaffinity.net/*",
     "*://*.facdn.net/*",
     "*://d.furaffinity.net/*"
