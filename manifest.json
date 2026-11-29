@@ -17,7 +17,9 @@
 		}
 	],
 	"permissions": [
-		"*://*.facdn.net/*",
-		"*://d.furaffinity.net/*"
+    "tabs",
+    "*://*.furaffinity.net/*",
+    "*://*.facdn.net/*",
+    "*://d.furaffinity.net/*"
 	]
 }

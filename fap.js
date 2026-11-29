@@ -1,10 +1,110 @@
 /*	
  *	FurAffinity Previewer for Firefox
- * 	Version 2.1
- * 	draconigen@gmail.com
+ * 	Version 2.2
+ * 	draconigen@gmail.com & drake@zmmapperz.net
  */
 
+if (/^\/view\/\d+\/?$/.test(location.pathname)) {
+
+    // We are on an individual artwork page.
+    // Find its Download link and send it to the background script.
+
+    (function () {
+        var finished = false;
+        var timeoutId;
+
+        function finish(imageUrl, error) {
+            if (finished) return;
+
+            finished = true;
+            observer.disconnect();
+            clearTimeout(timeoutId);
+
+            browser.runtime.sendMessage({
+                type: 'fap-artwork-result',
+                imageUrl: imageUrl || null,
+                error: error || null
+            }).catch(function (ex) {
+                console.error('FAP: Could not send artwork URL:', ex);
+            });
+        }
+
+        function findDownloadLink() {
+            var anchors = document.querySelectorAll('a[href]');
+
+            for (var i = 0; i < anchors.length; i++) {
+                if (/^download$/i.test(anchors[i].textContent.trim())) {
+                    return anchors[i];
+                }
+            }
+
+            return null;
+        }
+
+        var observer = new MutationObserver(function () {
+            var anchor = findDownloadLink();
+
+            if (anchor) {
+                finish(anchor.href, null);
+            }
+        });
+
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+
+        timeoutId = setTimeout(function () {
+            var reason = /just a moment/i.test(document.title)
+                ? 'Cloudflare challenge encountered.'
+                : 'Could not find the Download link.';
+
+            finish(null, reason);
+        }, 25000);
+
+        // Check immediately in case the link is already present.
+        var existingLink = findDownloadLink();
+
+        if (existingLink) {
+            finish(existingLink.href, null);
+        }
+    })();
+
+} else {
+
+// We're not on an artwork page. Run original code.
+
 var debug = false;
+
+var pendingPreviews = new Map();
+var requestCounter = 0;
+
+browser.runtime.onMessage.addListener(function (message) {
+    if (!message || message.type !== 'fap-preview-result') {
+        return;
+    }
+
+    var pending = pendingPreviews.get(message.requestId);
+
+    if (!pending) return;
+
+    pendingPreviews.delete(message.requestId);
+
+    if (message.error || !message.imageUrl) {
+        console.warn('FAP: Preview failed:', message.error);
+        pending.img.alt = 'void';
+        return;
+    }
+
+    // Display the full-size image.
+    pending.img.src = message.imageUrl;
+    pending.img.alt = pending.id;
+
+    // Cache its URL for subsequent hovers.
+    sessionStorage.setItem(pending.id, message.imageUrl);
+
+    setDimensions(pending.div, pending.pointer);
+});
 
 var links = document.querySelectorAll('.gallery a[href^="/view/"]:not([title])');
 
@@ -41,20 +141,39 @@ links.forEach(link => {
 		if (img.alt === 'void') {
 			img.alt = 'Loading...';
 			try {
-				// dirty dog footprints ahead...
-				// dirty cheetah pawprints behind... (Changed the regex to ignore everything prior to href.)
-				var pageHtml = await (await fetch(link.href)).text();
-				var blob = await readBlob(await (await fetch('https:' + pageHtml.match(new RegExp('<a[^>]*href="(\/\/[^ ]*)">Download<\/a>', 'mi'))[1])).blob());
-				
-				img.src = blob;
-				img.alt = id;
 
-				setDimensions(div, e);
+	// No longer need to fetch the image or convert it into a data URL. The image URL itself can be assigned directly to img.src
+	var requestId = id + '-' + (++requestCounter);
 
-				sessionStorage.setItem(id, blob);
+	pendingPreviews.set(requestId, {
+	id: id,
+	img: img,
+	div: div,
+	pointer: {
+		clientX: e.clientX,
+		clientY: e.clientY
+		}
+	});
+
+	var response = await browser.runtime.sendMessage({
+		type: 'fap-open-artwork',
+		artworkUrl: link.href,
+		requestId: requestId
+		});
+
+		if (!response || !response.ok) {
+			pendingPreviews.delete(requestId);
+					throw new Error(
+					response && response.error
+					? response.error
+					: 'Could not open artwork page.'
+					);
+				}
 			}
 			catch(ex) {
-				if (debug) console.error(ex);
+				console.error('IMAGE LOADING FAILED:', ex);
+				console.error('Image ID:', id);
+				console.error('Page HTML:', pageHtml);
 				img.alt = 'void';
 			}
 		}
@@ -123,6 +242,6 @@ function setDimensions(div, e) {
 		div.style.top = 0;
 		div.style.width = window.innerWidth - mposx - 60 + 'px';
 		div.style.height = mposy - 40 + 'px';
+		}
 	}
 }
-
