@@ -76,6 +76,24 @@ if (/^\/view\/\d+\/?$/.test(location.pathname)) {
 
 var debug = false;
 
+// Load the configured hover delay.
+// Default is 0 seconds.
+var hoverDelayReady = browser.storage.local
+    .get('hoverDelaySeconds')
+    .then(function(settings) {
+        var delay = Number(settings.hoverDelaySeconds);
+
+        if (!Number.isFinite(delay)) {
+            delay = 0;
+        }
+
+        return Math.min(30, Math.max(0, delay));
+    })
+    .catch(function(error) {
+        console.warn('FAP: Could not load hover delay:', error);
+        return 0;
+    });
+
 var pendingPreviews = new Map();
 var requestCounter = 0;
 
@@ -113,6 +131,10 @@ links.forEach(link => {
 	
 	var img = document.createElement('img');
 	var div = document.createElement('div');
+	var hoverTimer = null;
+	var hoverGeneration = 0;
+	var lastPointerX = 0;
+	var lastPointerY = 0;
 	div.appendChild(img);
 
 	var blob = sessionStorage.getItem(id);
@@ -132,60 +154,105 @@ links.forEach(link => {
 	div.classList.add('fap-container', 'fap-hidden');	
 
 	document.body.appendChild(div);
+	
+	//Time to fuck some shit up
 
 	link.addEventListener('mouseenter', async function(e) {
-		if (debug) console.log(e);
+    if (debug) console.log(e);
 
-		div.classList.replace('fap-hidden', 'fap-visible');
+    div.classList.replace('fap-hidden', 'fap-visible');
 
-		if (img.alt === 'void') {
-			img.alt = 'Loading...';
-			try {
+    if (img.alt !== 'void') {
+        return;
+    }
 
-	// No longer need to fetch the image or convert it into a data URL. The image URL itself can be assigned directly to img.src
-	var requestId = id + '-' + (++requestCounter);
+    // Give this hover event a unique identifier.
+    var thisHover = ++hoverGeneration;
 
-	pendingPreviews.set(requestId, {
-	id: id,
-	img: img,
-	div: div,
-	pointer: {
-		clientX: e.clientX,
-		clientY: e.clientY
-		}
-	});
+    img.alt = 'Waiting...';
 
-	var response = await browser.runtime.sendMessage({
-		type: 'fap-open-artwork',
-		artworkUrl: link.href,
-		requestId: requestId
-		});
+    // Wait until the saved settings have loaded.
+    var delay = await hoverDelayReady;
 
-		if (!response || !response.ok) {
-			pendingPreviews.delete(requestId);
-					throw new Error(
-					response && response.error
-					? response.error
-					: 'Could not open artwork page.'
-					);
-				}
-			}
-			catch(ex) {
-				console.error('IMAGE LOADING FAILED:', ex);
-				console.error('Image ID:', id);
-				console.error('Page HTML:', pageHtml);
-				img.alt = 'void';
-			}
-		}
-	});
+    // The pointer may have left while settings were loading.
+    if (thisHover !== hoverGeneration) {
+        return;
+    }
 
-	link.addEventListener('mouseleave', function(e) {
-		if (debug) console.log(e);
-		div.classList.replace('fap-visible', 'fap-hidden');
-	});
+    // Start the timer.
+    hoverTimer = setTimeout(function() {
+        hoverTimer = null;
+
+        // Make sure this is still the active hover.
+        if (
+            thisHover !== hoverGeneration ||
+            img.alt !== 'Waiting...'
+        ) {
+            return;
+        }
+
+        img.alt = 'Loading...';
+
+        // Start the existing background-tab loading process.
+        var requestId = id + '-' + (++requestCounter);
+
+        pendingPreviews.set(requestId, {
+            id: id,
+            img: img,
+            div: div,
+            pointer: {
+                clientX: lastPointerX,
+                clientY: lastPointerY
+            }
+        });
+
+        browser.runtime.sendMessage({
+            type: 'fap-open-artwork',
+            artworkUrl: link.href,
+            requestId: requestId
+        }).then(function(response) {
+            if (!response || !response.ok) {
+                pendingPreviews.delete(requestId);
+                img.alt = 'void';
+
+                console.warn(
+                    'FAP: Could not start preview:',
+                    response && response.error
+                );
+            }
+        }).catch(function(error) {
+            pendingPreviews.delete(requestId);
+            img.alt = 'void';
+
+            console.error('FAP: Preview request failed:', error);
+        });
+
+    }, delay * 1000);
+});
+
+link.addEventListener('mouseleave', function(e) {
+    if (debug) console.log(e);
+
+    // Invalidate this hover event.
+    hoverGeneration++;
+
+    // Cancel the timer if it hasn't fired yet.
+    if (hoverTimer !== null) {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+    }
+
+    // Allow another attempt if the pointer left during the delay.
+    if (img.alt === 'Waiting...') {
+        img.alt = 'void';
+    }
+
+    div.classList.replace('fap-visible', 'fap-hidden');
+});
 
 	link.addEventListener('mousemove', function(e) {
-		// if (debug) console.log(e);
+		lastPointerX = e.clientX;
+		lastPointerY = e.clientY;
 		div.classList.replace('fap-hidden', 'fap-visible');
 		setDimensions(div, e);
 	});

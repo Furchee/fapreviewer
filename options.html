@@ -1,0 +1,62 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>FurAffinity Previewer Settings</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 30px;
+            max-width: 450px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 10px;
+        }
+
+        input {
+            width: 80px;
+            padding: 5px;
+        }
+
+        button {
+            margin-top: 15px;
+            padding: 7px 15px;
+        }
+
+        #status {
+            margin-left: 10px;
+            color: green;
+        }
+    </style>
+</head>
+<body>
+    <h2>FurAffinity Previewer</h2>
+
+    <label for="hoverDelay">
+        Hover delay before loading a preview (seconds):
+    </label>
+
+    <input
+        type="number"
+        id="hoverDelay"
+        min="0"
+        max="30"
+        step="0.1"
+        value="0"
+    >
+
+    <p>
+        Set to 0 for immediate loading.
+        The preview will only begin loading after the pointer
+        remains over an artwork thumbnail for the selected duration.
+    </p>
+
+    <button id="save">Save Settings</button>
+    <span id="status"></span>
+
+    <script src="options.js"></script>
+</body>
+</html>
